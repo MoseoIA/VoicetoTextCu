@@ -1,0 +1,29 @@
+{
+  "name": "voicetotext-ai",
+  "version": "1.0.0",
+  "description": "Aplicación fullstack de conversión de voz a texto con IA integrada",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "set PORT=5001 && set FRONTEND_URL=http://localhost:3001 && nodemon backend/server.js",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "cd frontend && npm run build",
+    "electron": "electron .",
+    "electron:dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\" \"wait-on http://localhost:3000 && electron .\"",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "install:all": "npm install && cd frontend && npm install && cd ../backend && npm install"
+  },
+  "keywords": ["voice-to-text", "ai", "fullstack", "electron", "mongodb"],
+  "author": "Tu Nombre",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "nodemon": "^3.0.2",
+    "wait-on": "^7.2.0"
+  },
+  "dependencies": {
+    "electron": "^27.1.0"
+  }
+}
