@@ -288,3 +288,4 @@ Si tienes problemas o preguntas:
 
 **¡Disfruta convirtiendo tu voz en texto con la ayuda de la IA! 🎉**
 
+

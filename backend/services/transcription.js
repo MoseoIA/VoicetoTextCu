@@ -2,17 +2,116 @@ const OpenAI = require('openai');
 const fs = require('fs');
 const path = require('path');
 const Audio = require('../models/Audio');
+const User = require('../models/User');
 
 // Configuración de OpenAI para Whisper
-const createOpenAIClient = (explicitApiKey) => {
-  const key = explicitApiKey || process.env.OPENAI_API_KEY;
-  if (!key) {
-    throw new Error('OPENAI_API_KEY no configurado; conecta OpenAI en tu perfil o define la variable de entorno');
+const createOpenAIClient = async (userId) => {
+  try {
+    // Buscar el usuario y sus proveedores de IA
+    const user = await User.findById(userId);
+    if (!user) {
+      throw new Error('Usuario no encontrado');
+    }
+
+    // Priorizar OpenAI si está conectado
+    if (user.aiProviders?.openai?.isConnected && user.aiProviders.openai.apiKey) {
+      return new OpenAI({ apiKey: user.aiProviders.openai.apiKey });
+    }
+
+    // Usar Gemini si está conectado (aunque Whisper requiere OpenAI)
+    if (user.aiProviders?.gemini?.isConnected && user.aiProviders.gemini.apiKey) {
+      throw new Error('Para transcripción necesitas conectar OpenAI. Gemini no soporta transcripción de audio.');
+    }
+
+    // Fallback a variable de entorno si existe
+    if (process.env.OPENAI_API_KEY) {
+      return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    }
+
+    throw new Error('No hay proveedores de IA conectados para transcripción. Conecta OpenAI en tu perfil.');
+  } catch (error) {
+    throw new Error(`Error configurando cliente de IA: ${error.message}`);
   }
-  return new OpenAI({ apiKey: key });
 };
 
-// Transcribir archivo de audio
+// Transcripción con Whisper (OpenAI)
+async function transcribeWithWhisper(filePath, language, apiKey) {
+  const openai = new OpenAI({ apiKey });
+  
+  const audioFile = fs.createReadStream(filePath);
+  const transcription = await openai.audio.transcriptions.create({
+    file: audioFile,
+    model: "whisper-1",
+    language: language === 'es' ? 'es' : 'en',
+    response_format: "verbose_json",
+    timestamp_granularities: ["segment"]
+  });
+
+  return transcription;
+}
+
+// Transcripción con Vosk (local/offline)
+async function transcribeWithVosk(filePath, language) {
+  try {
+    const vosk = require('vosk');
+    const wav = require('wav');
+    
+    // Verificar que el modelo existe
+    const modelPath = path.join(__dirname, '../models/vosk', language);
+    if (!fs.existsSync(modelPath)) {
+      throw new Error(`Modelo Vosk para ${language} no encontrado. Ejecuta: npm run download-models`);
+    }
+
+    console.log(`🎯 Usando modelo Vosk: ${modelPath}`);
+
+    // Cargar modelo
+    const model = new vosk.Model(modelPath);
+    const rec = new vosk.Recognizer({ model: model, sampleRate: 16000 });
+
+    // Leer archivo de audio
+    const audioData = fs.readFileSync(filePath);
+    
+    // Procesar audio
+    rec.acceptWaveform(audioData);
+    
+    // Obtener resultado final
+    const result = rec.finalResult();
+    
+    // Liberar recursos
+    rec.free();
+    model.free();
+
+    // Convertir resultado de Vosk a formato compatible
+    const transcription = {
+      text: result.text || '',
+      segments: result.result ? result.result.map(item => ({
+        start: item.start,
+        end: item.end,
+        text: item.word,
+        confidence: item.conf || 0
+      })) : [],
+      duration: result.result && result.result.length > 0 ? 
+        result.result[result.result.length - 1].end : 0
+    };
+
+    return transcription;
+
+  } catch (error) {
+    if (error.message.includes('Modelo Vosk')) {
+      throw error;
+    }
+    throw new Error(`Error con Vosk: ${error.message}`);
+  }
+}
+
+// Transcripción con SpeechRecognition API (navegador)
+async function transcribeWithBrowserAPI(filePath, language) {
+  // Esta función sería llamada desde el frontend
+  // ya que SpeechRecognition es una API del navegador
+  throw new Error('SpeechRecognition debe ejecutarse en el navegador, no en el servidor.');
+}
+
+// Función principal de transcripción con selección de motor
 async function transcribeAudio(audioId, filePath, language, options = {}) {
   try {
     console.log(`Iniciando transcripción para audio ${audioId}`);
@@ -26,37 +125,44 @@ async function transcribeAudio(audioId, filePath, language, options = {}) {
     const stats = fs.statSync(filePath);
     const fileSize = stats.size;
     
-    // Verificar tamaño del archivo (máximo 25MB para Whisper)
-    const maxSize = parseInt(process.env.MAX_FILE_SIZE || '', 10) || 69 * 1024 * 1024; // 69MB por defecto
+    // Verificar tamaño del archivo
+    const maxSize = parseInt(process.env.MAX_FILE_SIZE || '', 10) || 69 * 1024 * 1024;
     if (fileSize > maxSize) {
       throw new Error(`Archivo demasiado grande. Máximo 25MB, actual: ${(fileSize / 1024 / 1024).toFixed(2)}MB`);
     }
 
-    // Crear cliente de OpenAI (usa apiKey de usuario si viene)
-    const openai = createOpenAIClient(options.apiKey);
+    // Seleccionar motor de transcripción
+    const engine = options.engine || 'whisper'; // 'whisper', 'vosk', 'browser'
+    let transcription;
 
-    // Leer archivo de audio
-    const audioFile = fs.createReadStream(filePath);
-
-    // Configurar parámetros de transcripción
-    const transcriptionParams = {
-      file: audioFile,
-      model: "whisper-1",
-      language: language === 'es' ? 'es' : 'en',
-      response_format: "verbose_json",
-      timestamp_granularities: ["segment"]
-    };
-
-    console.log(`Enviando archivo a OpenAI Whisper...`);
     // Progreso inicial 5%
     try { await Audio.findByIdAndUpdate(audioId, { progress: 5, status: 'processing' }); } catch {}
-    
-    // Realizar transcripción
-    const transcription = await openai.audio.transcriptions.create(transcriptionParams);
+
+    switch (engine) {
+      case 'whisper':
+        // Usar OpenAI Whisper
+        const openai = await createOpenAIClient(options.userId);
+        transcription = await transcribeWithWhisper(filePath, language, openai.apiKey);
+        break;
+        
+      case 'vosk':
+        // Usar Vosk (local/offline)
+        transcription = await transcribeWithVosk(filePath, language);
+        break;
+        
+      case 'browser':
+        // Usar SpeechRecognition API del navegador
+        transcription = await transcribeWithBrowserAPI(filePath, language);
+        break;
+        
+      default:
+        throw new Error(`Motor de transcripción no soportado: ${engine}`);
+    }
+
     // Progreso 70%
     try { await Audio.findByIdAndUpdate(audioId, { progress: 70 }); } catch {}
 
-    console.log(`Transcripción completada para audio ${audioId}`);
+    console.log(`Transcripción completada para audio ${audioId} usando ${engine}`);
 
     // Procesar resultado
     const result = processTranscriptionResult(transcription, language);
@@ -66,12 +172,11 @@ async function transcribeAudio(audioId, filePath, language, options = {}) {
     // Progreso 100%
     try { await Audio.findByIdAndUpdate(audioId, { progress: 100 }); } catch {}
 
-    // Autogenerar título si falta y capturar tipo de texto con IA básica (opcional)
+    // Autogenerar título si falta
     try {
       const AudioModel = require('../models/Audio');
       const audioDoc = await AudioModel.findById(audioId);
       if (audioDoc && (!audioDoc.title || audioDoc.title.trim().length === 0)) {
-        // Generar título con IA si hay OPENAI_API_KEY
         const { generateTitle } = require('./ai');
         let newTitle = (result.text || '').slice(0, 60) || 'Audio sin título';
         try {
@@ -127,8 +232,8 @@ function processTranscriptionResult(transcription, language) {
     let validSegments = 0;
 
     const processedSegments = segments.map(segment => {
-      if (segment.avg_logprob !== undefined) {
-        totalConfidence += segment.avg_logprob;
+      if (segment.confidence !== undefined) {
+        totalConfidence += segment.confidence;
         validSegments++;
       }
 
@@ -136,18 +241,15 @@ function processTranscriptionResult(transcription, language) {
         start: segment.start,
         end: segment.end,
         text: segment.text,
-        confidence: segment.avg_logprob || 0
+        confidence: segment.confidence || 0
       };
     });
 
     const averageConfidence = validSegments > 0 ? totalConfidence / validSegments : 0;
 
-    // Convertir logprob a confianza (0-1)
-    const confidence = Math.max(0, Math.min(1, (averageConfidence + 1) / 2));
-
     return {
       text: text.trim(),
-      confidence: confidence,
+      confidence: averageConfidence,
       duration: duration,
       segments: processedSegments,
       wordCount: text.split(/\s+/).length,
@@ -197,7 +299,8 @@ async function transcribeAudioWithParams(audioId, filePath, language, options = 
       responseFormat = "verbose_json",
       temperature = 0,
       prompt = "",
-      language: customLanguage = language
+      language: customLanguage = language,
+      userId
     } = options;
 
     console.log(`Iniciando transcripción personalizada para audio ${audioId}`);
@@ -208,7 +311,7 @@ async function transcribeAudioWithParams(audioId, filePath, language, options = 
     }
 
     // Crear cliente de OpenAI
-    const openai = createOpenAIClient();
+    const openai = await createOpenAIClient(userId);
 
     // Leer archivo de audio
     const audioFile = fs.createReadStream(filePath);

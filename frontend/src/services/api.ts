@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5001',
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 })
@@ -47,13 +47,21 @@ export const AuthApi = {
 }
 
 export const AudioApi = {
-  upload: (payload: { file: File; title: string; language: 'es' | 'en'; category: 'conversation' | 'presentation' | 'interview' | 'lecture' | 'meeting' | 'other'; tags?: string[] }) => {
+  upload: (payload: { 
+    file: File; 
+    title: string; 
+    language: 'es' | 'en'; 
+    category: 'conversation' | 'presentation' | 'interview' | 'lecture' | 'meeting' | 'other'; 
+    tags?: string[];
+    transcriptionEngine?: 'whisper' | 'vosk';
+  }) => {
     const form = new FormData()
     form.append('audio', payload.file)
     form.append('title', payload.title)
     form.append('language', payload.language)
     form.append('category', payload.category)
     if (payload.tags && payload.tags.length) form.append('tags', payload.tags.join(','))
+    if (payload.transcriptionEngine) form.append('transcriptionEngine', payload.transcriptionEngine)
     return api.post('/api/audio/upload', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then(r => r.data)
@@ -80,6 +88,8 @@ export const AIApi = {
     api.post('/api/ai/generate-introduction', data).then(r => r.data),
   generateEssay: (data: { audioId: string; provider: 'openai' | 'gemini'; style?: 'academic' | 'casual' | 'professional' | 'creative' }) =>
     api.post('/api/ai/generate-essay', data).then(r => r.data),
+  generateEssayAuto: (data: { audioId: string; style?: 'academic' | 'casual' | 'professional' | 'creative' }) =>
+    api.post('/api/ai/generate-essay-auto', data).then(r => r.data),
   categorize: (data: { audioId: string; provider: 'openai' | 'gemini' }) =>
     api.post('/api/ai/categorize', data).then(r => r.data),
   suggestTitle: (data: { audioId: string; provider: 'openai' | 'gemini' }) =>

@@ -1,23 +1,27 @@
 import React from 'react'
-import { Routes, Route } from 'react-router-dom'
-import { AuthProvider } from './contexts/AuthContext'
-import { AudioProvider } from './contexts/AudioContext'
-import Layout from './components/Layout'
-import Home from './pages/Home'
-import Login from './pages/Login'
-import Register from './pages/Register'
-import Dashboard from './pages/Dashboard'
-import AudioUpload from './pages/AudioUpload'
-import AudioLibrary from './pages/AudioLibrary'
-import AudioDetail from './pages/AudioDetail'
-import Profile from './pages/Profile'
-import ProtectedRoute from './components/ProtectedRoute'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import { Toaster } from 'react-hot-toast'
+import { AuthProvider } from '@/contexts/AuthContext'
+import { AudioProvider } from '@/contexts/AudioContext'
+import Layout from '@/components/Layout'
+import ProtectedRoute from '@/components/ProtectedRoute'
 
-function App() {
+// Páginas
+import Home from '@/pages/Home'
+import Login from '@/pages/Login'
+import Register from '@/pages/Register'
+import Dashboard from '@/pages/Dashboard'
+import AudioUpload from '@/pages/AudioUpload'
+import AudioLibrary from '@/pages/AudioLibrary'
+import AudioDetail from '@/pages/AudioDetail'
+import Profile from '@/pages/Profile'
+import TranscriptionPage from '@/pages/TranscriptionPage'
+
+const App: React.FC = () => {
   return (
     <AuthProvider>
       <AudioProvider>
-        <Layout>
+        <div className="min-h-screen bg-gray-50">
           <Routes>
             {/* Rutas públicas */}
             <Route path="/" element={<Home />} />
@@ -27,35 +31,86 @@ function App() {
             {/* Rutas protegidas */}
             <Route path="/dashboard" element={
               <ProtectedRoute>
-                <Dashboard />
+                <Layout>
+                  <Dashboard />
+                </Layout>
               </ProtectedRoute>
             } />
+            
             <Route path="/upload" element={
               <ProtectedRoute>
-                <AudioUpload />
+                <Layout>
+                  <AudioUpload />
+                </Layout>
               </ProtectedRoute>
             } />
+            
             <Route path="/library" element={
               <ProtectedRoute>
-                <AudioLibrary />
+                <Layout>
+                  <AudioLibrary />
+                </Layout>
               </ProtectedRoute>
             } />
+            
             <Route path="/audio/:id" element={
               <ProtectedRoute>
-                <AudioDetail />
+                <Layout>
+                  <AudioDetail />
+                </Layout>
               </ProtectedRoute>
             } />
+            
             <Route path="/profile" element={
               <ProtectedRoute>
-                <Profile />
+                <Layout>
+                  <Profile />
+                </Layout>
               </ProtectedRoute>
             } />
+            
+            <Route path="/transcribe" element={
+              <ProtectedRoute>
+                <Layout>
+                  <TranscriptionPage />
+                </Layout>
+              </ProtectedRoute>
+            } />
+            
+            {/* Redirección por defecto */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </Layout>
+          
+          <Toaster 
+            position="top-right"
+            toastOptions={{
+              duration: 4000,
+              style: {
+                background: '#363636',
+                color: '#fff',
+              },
+              success: {
+                duration: 3000,
+                iconTheme: {
+                  primary: '#10B981',
+                  secondary: '#fff',
+                },
+              },
+              error: {
+                duration: 5000,
+                iconTheme: {
+                  primary: '#EF4444',
+                  secondary: '#fff',
+                },
+              },
+            }}
+          />
+        </div>
       </AudioProvider>
     </AuthProvider>
   )
 }
 
 export default App
+
 

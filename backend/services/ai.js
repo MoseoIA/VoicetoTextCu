@@ -1,6 +1,31 @@
 const OpenAI = require('openai');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
+// Función helper para seleccionar proveedor de IA disponible
+function selectAvailableProvider(user) {
+  if (!user || !user.aiProviders) {
+    throw new Error('Usuario no tiene proveedores de IA configurados');
+  }
+
+  // Priorizar OpenAI si está disponible
+  if (user.aiProviders.openai && user.aiProviders.openai.isConnected && user.aiProviders.openai.apiKey) {
+    return {
+      provider: 'openai',
+      apiKey: user.aiProviders.openai.apiKey
+    };
+  }
+
+  // Usar Gemini si está disponible
+  if (user.aiProviders.gemini && user.aiProviders.gemini.isConnected && user.aiProviders.gemini.apiKey) {
+    return {
+      provider: 'gemini',
+      apiKey: user.aiProviders.gemini.apiKey
+    };
+  }
+
+  throw new Error('No hay proveedores de IA conectados. Conecta OpenAI o Gemini en tu perfil.');
+}
+
 // Configuración de OpenAI
 const createOpenAIClient = (apiKey) => {
   return new OpenAI({
@@ -444,6 +469,7 @@ module.exports = {
   generateSummary,
   generateIntroduction,
   categorizeAudio,
-  generateTitle
+  generateTitle,
+  selectAvailableProvider
 };
 

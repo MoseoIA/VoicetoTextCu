@@ -1,7 +1,7 @@
 const express = require('express');
 const { body, validationResult } = require('express-validator');
 const Audio = require('../models/Audio');
-const { generateEssay, generateSummary, generateIntroduction, categorizeAudio, generateTitle } = require('../services/ai');
+const { generateEssay, generateSummary, generateIntroduction, categorizeAudio, generateTitle, selectAvailableProvider } = require('../services/ai');
 const router = express.Router();
 
 // Middleware de autenticación
@@ -331,6 +331,84 @@ router.post('/suggest-title', authenticateToken, [
   } catch (error) {
     console.error('Error generando título:', error);
     res.status(500).json({ error: 'Error interno del servidor' });
+  }
+});
+
+// Generar ensayo completo con proveedor automático
+router.post('/generate-essay-auto', authenticateToken, [
+  body('audioId').notEmpty().withMessage('ID del audio es requerido'),
+  body('style').optional().isIn(['academic', 'casual', 'professional', 'creative']).withMessage('Estilo inválido')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const { audioId, style = 'academic' } = req.body;
+
+    // Verificar que el audio existe y pertenece al usuario
+    const audio = await Audio.findOne({
+      _id: audioId,
+      user: req.user.userId
+    });
+
+    if (!audio) {
+      return res.status(404).json({ error: 'Audio no encontrado' });
+    }
+
+    if (!audio.transcription.text) {
+      return res.status(400).json({ error: 'El audio debe estar transcrito primero' });
+    }
+
+    // Obtener usuario y seleccionar proveedor automáticamente
+    const User = require('../models/User');
+    const user = await User.findById(req.user.userId);
+    
+    if (!user) {
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    // Seleccionar proveedor automáticamente
+    const selectedProvider = selectAvailableProvider(user);
+
+    // Generar ensayo completo
+    const essayData = await generateEssay(
+      audio.transcription.text,
+      audio.language,
+      selectedProvider.provider,
+      selectedProvider.apiKey,
+      style
+    );
+
+    // Actualizar el audio con el ensayo generado
+    audio.aiAnalysis.essay = essayData.essay;
+    audio.aiAnalysis.summary = essayData.summary;
+    audio.aiAnalysis.introduction = essayData.introduction;
+    audio.aiAnalysis.keywords = essayData.keywords;
+    audio.aiAnalysis.topics = essayData.topics;
+    audio.aiAnalysis.sentiment = essayData.sentiment;
+    audio.aiAnalysis.aiProvider = selectedProvider.provider;
+    audio.processingSteps.essayGeneration = true;
+    audio.processingSteps.aiAnalysis = true;
+    audio.status = 'completed';
+
+    await audio.save();
+
+    res.json({
+      message: `Ensayo generado exitosamente usando ${selectedProvider.provider}`,
+      essay: essayData,
+      provider: selectedProvider.provider,
+      audio: {
+        id: audio._id,
+        title: audio.title,
+        status: audio.status
+      }
+    });
+
+  } catch (error) {
+    console.error('Error generando ensayo:', error);
+    res.status(500).json({ error: error.message || 'Error interno del servidor' });
   }
 });
 

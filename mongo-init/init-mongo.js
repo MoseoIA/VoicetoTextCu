@@ -36,3 +36,4 @@ print('✅ Usuario appuser creado con permisos de lectura/escritura');
 print('✅ Colecciones users y audios creadas');
 print('✅ Índices creados para optimizar consultas');
 
+

@@ -68,7 +68,8 @@ const upload = multer({
 router.post('/upload', authenticateToken, upload.single('audio'), [
   body('title').notEmpty().withMessage('Título es requerido'),
   body('language').isIn(['es', 'en']).withMessage('Idioma debe ser es o en'),
-  body('category').isIn(['conversation', 'presentation', 'interview', 'lecture', 'meeting', 'other']).withMessage('Categoría inválida')
+  body('category').isIn(['conversation', 'presentation', 'interview', 'lecture', 'meeting', 'other']).withMessage('Categoría inválida'),
+  body('transcriptionEngine').optional().isIn(['whisper', 'vosk']).withMessage('Motor de transcripción inválido')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -80,7 +81,7 @@ router.post('/upload', authenticateToken, upload.single('audio'), [
       return res.status(400).json({ error: 'Archivo de audio requerido' });
     }
 
-    const { title, language, category, tags } = req.body;
+    const { title, language, category, tags, transcriptionEngine = 'whisper' } = req.body;
 
     // Crear nuevo registro de audio
     const audio = new Audio({
@@ -98,16 +99,11 @@ router.post('/upload', authenticateToken, upload.single('audio'), [
 
     await audio.save();
 
-    // Iniciar transcripción en background
-    // Pasar apiKey del usuario si la tiene conectada para Whisper
-    let userOpenAIKey = undefined;
-    try {
-      const User = require('../models/User');
-      const user = await User.findById(req.user.userId);
-      userOpenAIKey = user?.aiProviders?.openai?.apiKey;
-    } catch {}
-
-    transcribeAudio(audio._id, req.file.path, language, { apiKey: userOpenAIKey })
+    // Iniciar transcripción en background con el motor seleccionado
+    transcribeAudio(audio._id, req.file.path, language, { 
+      userId: req.user.userId,
+      engine: transcriptionEngine 
+    })
       .catch(async error => {
         console.error('Error en transcripción:', error);
         // Actualizar estado a failed con error
@@ -119,7 +115,7 @@ router.post('/upload', authenticateToken, upload.single('audio'), [
       audio: {
         id: audio._id,
         title: audio.title,
-          status: audio.status,
+        status: audio.status,
         uploadedAt: audio.createdAt
         }
     });
